@@ -10,7 +10,7 @@ The script checks:
 2. CLI JSON at 0, 10, 35, 60 and 120 idle minutes in all modes; invalid arguments must fail.
 3. Real Core Audio metadata and aggregate input-idle queries. A generated silent WAV plays briefly, demonstrating that output activity does not establish audible sound. No recording or microphone is used. Other playing audio can also make the status true; this is not a sound-level test.
 4. The actual Metal shader executes 126 offscreen renders: three modes, forward and reverse. Tests read back black RGB, exact alpha endpoints, monotonicity and binary probabilistic alpha. These are GPU render pixels, not measured panel light.
-5. A real 256×144 click-through window follows an accelerated fade / black / recovery cycle in about three seconds. It verifies that unshown overlays match the frame of every connected display, frames were submitted, the foreground app remained unchanged, the window was removed and no cursor or power assertion remained. No keyboard or mouse events are injected.
+5. A real 256×144 click-through window follows an accelerated fade / black / recovery cycle in about three seconds. It verifies that unshown overlays match the frame of every connected display, multiple distinct frames were displayed, the foreground app remained unchanged, the window was removed and no cursor or power assertion remained. No keyboard or mouse events are injected.
 6. Release packaging, plist validation and ad-hoc signature verification.
 
 `bash scripts/test.sh` omits steps requiring a graphical login / audio output, making it suitable for hosted CI. CI success is not evidence for the omitted checks. Read logs for the checks actually run.

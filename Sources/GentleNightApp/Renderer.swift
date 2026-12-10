@@ -39,9 +39,16 @@ struct MaskUniforms {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }
-    @discardableResult func draw(view: MTKView, uniforms: MaskUniforms) -> Bool {
-        guard let drawable = view.currentDrawable, let command = queue.makeCommandBuffer() else { return false }
+    /// `onPresented` runs on the main actor only if the frame actually reached the display.
+    @discardableResult func draw(view: MTKView, uniforms: MaskUniforms, onPresented: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        // Not view.currentDrawable: outside MTKView's own draw cycle it keeps returning the first,
+        // already-presented drawable, so only one frame would ever reach the screen.
+        guard let layer = view.layer as? CAMetalLayer, let drawable = layer.nextDrawable(), let command = queue.makeCommandBuffer() else { return false }
         encode(texture: drawable.texture, uniforms: uniforms, command: command)
+        drawable.addPresentedHandler { @Sendable presented in
+            guard presented.presentedTime > 0 else { return }
+            Task { @MainActor in onPresented() }
+        }
         command.present(drawable); command.commit()
         return true
     }
