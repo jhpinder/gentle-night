@@ -12,6 +12,7 @@ if [[ "${1:-}" == "--with-display" || "${1:-}" == "--full-screen" ]]; then
     python3 scripts/test-audio.py
     .build/debug/GentleNight --self-test
     .build/debug/GentleNight --smoke-test
+    .build/debug/GentleNight --cursor-test
 else
     printf 'GPU and small-window checks skipped; use --with-display on a logged-in Mac.\n'
 fi

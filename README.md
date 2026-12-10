@@ -69,7 +69,7 @@ The first click or key used to restore also reaches the application underneath. 
 | Effect | Pixel dissolve | Called **Probabilistic disappearance** in the menu |
 | Maximum recovery | 0.8 seconds | Halfway faded → about 0.4 seconds |
 | Hold for audio | On | Active output streams hold the display visible; silent streams may count |
-| Cursor hiding | Off | Experimental; the system pointer can remain visible |
+| Cursor hiding | Off | Experimental; relies on a private macOS property |
 | Automatic fading | Off at first launch | You choose when to enable it |
 
 ## Three ways to fade

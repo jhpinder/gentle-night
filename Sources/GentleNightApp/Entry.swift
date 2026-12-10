@@ -45,7 +45,7 @@ extension NSScreen {
     var status: NSStatusItem!
     var timer: Timer?
     var assertion: IOPMAssertionID = 0
-    var cursorHidden = false
+    let cursor = CursorHider()
     var pausedUntil = 0.0
     var manualFade: ManualFade?
     var seed = UInt32.random(in: 1...UInt32.max)
@@ -129,7 +129,7 @@ extension NSScreen {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier != smokeOriginalApp { smokePassed = false }
             if elapsed >= 3 {
                 clear(); timer?.invalidate()
-                let pass = smokePassed && sawBlack && sawClear && presentedFrames > 5 && overlays.isEmpty && !cursorHidden && assertion == 0
+                let pass = smokePassed && sawBlack && sawClear && presentedFrames > 5 && overlays.isEmpty && !cursor.isHidden && assertion == 0
                 print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus, placement, presentation or lifecycle invariant (\(presentedFrames) frames displayed)")
                 fflush(stdout); exit(pass ? 0 : 1)
             }
@@ -151,11 +151,8 @@ extension NSScreen {
         }
         if u > 0 {
             if overlays.isEmpty { createOverlays() }
-            if !smoke && !overlays.isEmpty && defaults.bool(forKey: "hideCursor") && !cursorHidden {
-                cursorHidden = CGDisplayHideCursor(CGMainDisplayID()) == .success
-            }
             let recovering = engine.recovering || manualFade?.recovering == true
-            if recovering && cursorHidden { CGDisplayShowCursor(CGMainDisplayID()); cursorHidden = false }
+            if recovering { cursor.show() } else if !smoke && !overlays.isEmpty && defaults.bool(forKey: "hideCursor") { cursor.hide() }
             let minimumInterval = recovering ? 1.0/60 : (manualFade != nil || smoke ? 1.0/30 : 1)
             for overlay in overlays where Float(u) != overlay.lastProgress && (time-overlay.lastDraw >= minimumInterval || u == 1) {
                 if renderer.draw(view: overlay.view, uniforms: .init(progress: Float(u), mode: mode, seed: seed), onPresented: { [weak self] in self?.presentedFrames += 1 }) {
@@ -180,7 +177,7 @@ extension NSScreen {
     func clear() {
         for overlay in overlays { overlay.close() }
         overlays = []
-        if cursorHidden { CGDisplayShowCursor(CGMainDisplayID()); cursorHidden = false }
+        cursor.show()
     }
     func updatePower() {
         // With nothing to dim, let macOS sleep the displays normally.
@@ -287,6 +284,9 @@ extension NSScreen {
                 FileHandle.standardError.write(Data("Gentle Night is already running. Quit the existing instance first.\n".utf8)); exit(1)
             }
             application.setActivationPolicy(.accessory)
+            if CommandLine.arguments.contains("--cursor-test") {
+                application.finishLaunching(); exit(CursorHider.selfTest() ? 0 : 1)
+            }
             let delegate = AppDelegate(renderer: renderer, smoke: CommandLine.arguments.contains("--smoke-test"))
             application.delegate = delegate
             withExtendedLifetime(delegate) { application.run() }

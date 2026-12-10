@@ -28,7 +28,7 @@ You can turn off **Hold while audio output is active** in the menu. Accurate sig
 
 ## Why is the mouse pointer still visible?
 
-macOS can draw the system pointer above the overlay. **Try hiding cursor (experimental)** is off by default. Its effectiveness while preserving another app's focus is not guaranteed; API success is not proof that the pointer disappeared. The app does not move the pointer to hide it.
+macOS can draw the system pointer above the overlay. **Try hiding cursor (experimental)** is off by default. When on, the pointer is hidden during a fade and returns on activity, without taking focus from your app. This relies on a private macOS property, so a future macOS version could stop it working; the pointer would then stay visible. The app does not move the pointer to hide it.
 
 ## Does the first click only wake the screen?
 
@@ -54,7 +54,7 @@ Timing, effect and toggles are stored locally using macOS UserDefaults. The app 
 
 Choose **Quit Gentle Night** from the ☾ menu. Normal quit removes its overlay, restores a cursor hidden by the app, and releases its temporary idle-display-sleep assertion. Then delete the locally built `.app` or source checkout if desired. No login item or background service is installed.
 
-Quitting does not change your global screensaver or password settings. Local preferences may remain in UserDefaults; deleting the app is not a preference reset. Force-kill behavior with experimental cursor hiding needs separate testing.
+Quitting does not change your global screensaver or password settings. Local preferences may remain in UserDefaults; deleting the app is not a preference reset. If the app is force-killed while the pointer is hidden, macOS should restore it.
 
 ## How do I pause or reset it?
 
