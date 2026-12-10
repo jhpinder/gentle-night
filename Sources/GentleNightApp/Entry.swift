@@ -57,6 +57,15 @@ import GentleNightCore
         if smoke {
             smokeOriginalApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
             smokeStart = now
+            // Windows are created but never shown: checks placement on every connected display.
+            for screen in NSScreen.screens {
+                let overlay = makeOverlayWindow(frame: screen.frame)
+                if overlay.frame != screen.frame {
+                    smokePassed = false
+                    print("Overlay misplaced: \(overlay.frame), expected \(screen.frame)")
+                }
+                overlay.close()
+            }
             engine = SessionEngine(schedule: try! FadeSchedule(startAfter: 0.2, blackAfter: 1.2), now: smokeStart)
         }
         updatePower()
@@ -86,7 +95,7 @@ import GentleNightCore
             if elapsed >= 3 {
                 clear(); timer?.invalidate()
                 let pass = smokePassed && sawBlack && sawClear && drawnFrames > 5 && window == nil && !cursorHidden && assertion == 0
-                print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus or lifecycle invariant")
+                print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus, placement or lifecycle invariant")
                 fflush(stdout); exit(pass ? 0 : 1)
             }
         } else if let start = previewStart {
@@ -128,11 +137,18 @@ import GentleNightCore
         let interval = u > 0 ? ((engine.recovering || previewRecovery != nil) ? 1.0/60 : 0.1) : (smoke || previewStart != nil ? 0.05 : 1)
         scheduleTick(after: interval)
     }
+    /// `frame` is in global coordinates. Do not pass `screen:` here: that initializer treats
+    /// contentRect as screen-relative and would offset the window twice on secondary displays.
+    func makeOverlayWindow(frame: NSRect) -> NSWindow {
+        let overlay = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        overlay.isReleasedWhenClosed = false
+        overlay.setFrame(frame, display: false)
+        return overlay
+    }
     func createOverlay() {
         guard let screen = NSScreen.main else { return }
         let frame = smoke ? NSRect(x: screen.frame.minX+40, y: screen.frame.minY+40, width: 256, height: 144) : screen.frame
-        let overlay = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
-        overlay.isReleasedWhenClosed = false
+        let overlay = makeOverlayWindow(frame: frame)
         overlay.backgroundColor = .clear; overlay.isOpaque = false; overlay.hasShadow = false
         overlay.level = .screenSaver; overlay.ignoresMouseEvents = true
         overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
