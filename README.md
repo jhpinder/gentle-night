@@ -92,7 +92,7 @@ The dissolve uses a fixed threshold for each render pixel throughout one fade cy
 | macOS screensaver | Global screensaver and password settings are unchanged. Configure automatic screensavers separately. |
 | Audio | Reads output-stream status without recording audio. Silent video can still hold an output stream open. Unavailable metadata conservatively holds visibility when audio hold is on. |
 | Permissions | Does not request Screen Recording, System Audio Recording, or Accessibility permission. |
-| Displays | Targets the main display when the overlay is created; separate per-display profiles are not implemented. |
+| Displays | Dims every connected display by default. Use **Displays to dim** in the menu to choose which ones; timing and effect are shared. |
 | Screenshots / OCR | Visual automation may capture the overlay. Compatibility must be checked with your own tools. |
 | OLED pixels | Binary render pixels may be blended by display scaling. One-to-one panel mapping, HDR behavior and physical black level still need verification. |
 | Protection | Designed to reduce visible static content during idle periods; no burn-in prevention, measured power saving or lifespan benefit is guaranteed. |
@@ -126,6 +126,6 @@ The suite includes a virtual hour, nine Swift tests, 126 GPU renders and bounded
 
 Useful contributions include reproducible display compatibility reports, clearer setup instructions, renderer improvements and accessibility feedback. Start with [contributing](CONTRIBUTING.md), [report a bug](https://github.com/li1fang/gentle-night/issues/new?template=bug_report.yml), or [suggest an improvement](https://github.com/li1fang/gentle-night/issues/new?template=feature_request.yml).
 
-The next priorities are display scaling / HDR validation, cursor behavior, audio heuristics, and visual-automation compatibility. Blue-noise thresholds, per-display profiles and signed distribution are future work.
+The next priorities are display scaling / HDR validation, cursor behavior, audio heuristics, and visual-automation compatibility. Blue-noise thresholds, per-display timing/effect profiles and signed distribution are future work.
 
 [MIT license](LICENSE) · [Security policy](SECURITY.md) · [Documentation index](docs/README.md)

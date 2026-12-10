@@ -4,12 +4,44 @@ import CoreGraphics
 import IOKit.pwr_mgt
 import GentleNightCore
 
+/// One click-through mask window covering one display.
+@MainActor final class Overlay {
+    let window: NSWindow
+    let view: MTKView
+    var lastDraw = -1.0
+    var lastProgress: Float = -1
+    init(frame: NSRect, device: MTLDevice) {
+        // `frame` is in global coordinates. Do not pass `screen:` here: that initializer treats
+        // contentRect as screen-relative and would offset the window twice on secondary displays.
+        window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear; window.isOpaque = false; window.hasShadow = false
+        window.level = .screenSaver; window.ignoresMouseEvents = true
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        view = MTKView(frame: NSRect(origin: .zero, size: frame.size), device: device)
+        view.colorPixelFormat = .bgra8Unorm; view.isPaused = true; view.enableSetNeedsDisplay = false
+        view.clearColor = MTLClearColorMake(0,0,0,0)
+        view.wantsLayer = true; view.layer?.isOpaque = false
+        window.contentView = view
+        window.setFrame(frame, display: false)
+    }
+    func close() { window.orderOut(nil); window.close() }
+}
+
+extension NSScreen {
+    /// Stable across reconnects and restarts, unlike CGDirectDisplayID.
+    var displayKey: String? {
+        guard let id = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(id.uint32Value)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+}
+
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let renderer: Renderer
     let defaults = UserDefaults.standard
     var engine = SessionEngine(now: ProcessInfo.processInfo.systemUptime)
-    var window: NSWindow?
-    var view: MTKView?
+    var overlays = [Overlay]()
     var status: NSStatusItem!
     var timer: Timer?
     var assertion: IOPMAssertionID = 0
@@ -18,8 +50,6 @@ import GentleNightCore
     var previewStart: Double?
     var previewRecovery: (Double, Double)?
     var seed = UInt32.random(in: 1...UInt32.max)
-    var lastDraw = -1.0
-    var lastProgress: Float = -1
     var drawnFrames = 0
     var lastAudioCheck = -1.0
     var audioActive: Bool? = false
@@ -32,6 +62,12 @@ import GentleNightCore
     var sawClear = false
     var enabled: Bool { accelerated || defaults.bool(forKey: "enabled") }
     var mode: UInt32 { UInt32(max(0, min(2, defaults.integer(forKey: "mode")))) }
+    /// Stores exclusions so newly connected displays dim by default.
+    var excludedDisplays: Set<String> { Set(defaults.stringArray(forKey: "excludedDisplays") ?? []) }
+    var selectedScreens: [NSScreen] {
+        let excluded = excludedDisplays
+        return NSScreen.screens.filter { screen in screen.displayKey.map { !excluded.contains($0) } ?? true }
+    }
     var now: Double { ProcessInfo.processInfo.systemUptime }
 
     init(renderer: Renderer, smoke: Bool) {
@@ -57,6 +93,15 @@ import GentleNightCore
         if smoke {
             smokeOriginalApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
             smokeStart = now
+            // Windows are created but never shown: checks placement on every connected display.
+            for screen in NSScreen.screens {
+                let overlay = Overlay(frame: screen.frame, device: renderer.device)
+                if overlay.window.frame != screen.frame {
+                    smokePassed = false
+                    print("Overlay misplaced on \(screen.localizedName): \(overlay.window.frame), expected \(screen.frame)")
+                }
+                overlay.close()
+            }
             engine = SessionEngine(schedule: try! FadeSchedule(startAfter: 0.2, blackAfter: 1.2), now: smokeStart)
         }
         updatePower()
@@ -85,8 +130,8 @@ import GentleNightCore
             if NSWorkspace.shared.frontmostApplication?.processIdentifier != smokeOriginalApp { smokePassed = false }
             if elapsed >= 3 {
                 clear(); timer?.invalidate()
-                let pass = smokePassed && sawBlack && sawClear && drawnFrames > 5 && window == nil && !cursorHidden && assertion == 0
-                print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus or lifecycle invariant")
+                let pass = smokePassed && sawBlack && sawClear && drawnFrames > 5 && overlays.isEmpty && !cursorHidden && assertion == 0
+                print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus, placement or lifecycle invariant")
                 fflush(stdout); exit(pass ? 0 : 1)
             }
         } else if let start = previewStart {
@@ -110,48 +155,44 @@ import GentleNightCore
             u = engine.progress
         }
         if u > 0 {
-            if window == nil { createOverlay() }
-            if !smoke && defaults.bool(forKey: "hideCursor") && !cursorHidden {
+            if overlays.isEmpty { createOverlays() }
+            if !smoke && !overlays.isEmpty && defaults.bool(forKey: "hideCursor") && !cursorHidden {
                 cursorHidden = CGDisplayHideCursor(CGMainDisplayID()) == .success
             }
             let recovering = engine.recovering || previewRecovery != nil
             if recovering && cursorHidden { CGDisplayShowCursor(CGMainDisplayID()); cursorHidden = false }
-            if Float(u) != lastProgress && (time-lastDraw >= (recovering ? 1.0/60 : (previewStart != nil || smoke ? 1.0/30 : 1)) || u == 1) {
-                if let view, renderer.draw(view: view, uniforms: .init(progress: Float(u), mode: mode, seed: seed)) {
-                    drawnFrames += 1; lastDraw = time; lastProgress = Float(u)
-                    if accelerated && u == 1 && !sawBlack {
-                        sawBlack = true; print("LIVE SESSION: actual idle reached black endpoint; GPU frame submitted."); fflush(stdout)
-                    }
+            let minimumInterval = recovering ? 1.0/60 : (previewStart != nil || smoke ? 1.0/30 : 1)
+            for overlay in overlays where Float(u) != overlay.lastProgress && (time-overlay.lastDraw >= minimumInterval || u == 1) {
+                if renderer.draw(view: overlay.view, uniforms: .init(progress: Float(u), mode: mode, seed: seed)) {
+                    drawnFrames += 1; overlay.lastDraw = time; overlay.lastProgress = Float(u)
                 }
+            }
+            if accelerated && !sawBlack && !overlays.isEmpty && overlays.allSatisfy({ $0.lastProgress == 1 }) {
+                sawBlack = true; print("LIVE SESSION: actual idle reached black endpoint; GPU frame submitted."); fflush(stdout)
             }
         } else { clear() }
         let interval = u > 0 ? ((engine.recovering || previewRecovery != nil) ? 1.0/60 : 0.1) : (smoke || previewStart != nil ? 0.05 : 1)
         scheduleTick(after: interval)
     }
-    func createOverlay() {
-        guard let screen = NSScreen.main else { return }
-        let frame = smoke ? NSRect(x: screen.frame.minX+40, y: screen.frame.minY+40, width: 256, height: 144) : screen.frame
-        let overlay = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
-        overlay.isReleasedWhenClosed = false
-        overlay.backgroundColor = .clear; overlay.isOpaque = false; overlay.hasShadow = false
-        overlay.level = .screenSaver; overlay.ignoresMouseEvents = true
-        overlay.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        let metal = MTKView(frame: NSRect(origin: .zero, size: frame.size), device: renderer.device)
-        metal.colorPixelFormat = .bgra8Unorm; metal.isPaused = true; metal.enableSetNeedsDisplay = false
-        metal.clearColor = MTLClearColorMake(0,0,0,0); metal.layer?.isOpaque = false
-        metal.wantsLayer = true; metal.layer?.isOpaque = false
-        overlay.contentView = metal
-        window = overlay; view = metal; lastDraw = -1; lastProgress = -1
-        overlay.orderFrontRegardless()
+    func createOverlays() {
+        let frames: [NSRect]
+        if smoke {
+            frames = NSScreen.main.map { [NSRect(x: $0.frame.minX+40, y: $0.frame.minY+40, width: 256, height: 144)] } ?? []
+        } else { frames = selectedScreens.map(\.frame) }
+        overlays = frames.map { Overlay(frame: $0, device: renderer.device) }
+        for overlay in overlays { overlay.window.orderFrontRegardless() }
     }
     func clear() {
-        window?.orderOut(nil); window?.close(); window = nil; view = nil; lastDraw = -1; lastProgress = -1
+        for overlay in overlays { overlay.close() }
+        overlays = []
         if cursorHidden { CGDisplayShowCursor(CGMainDisplayID()); cursorHidden = false }
     }
     func updatePower() {
-        if enabled && !smoke && assertion == 0 {
+        // With nothing to dim, let macOS sleep the displays normally.
+        let needed = enabled && !smoke && !selectedScreens.isEmpty
+        if needed && assertion == 0 {
             IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Gentle Night visual idle protection" as CFString, &assertion)
-        } else if (!enabled || smoke) && assertion != 0 {
+        } else if !needed && assertion != 0 {
             IOPMAssertionRelease(assertion); assertion = 0
         }
     }
@@ -170,6 +211,16 @@ import GentleNightCore
             item(name, #selector(changeMode(_:)), checked: mode == UInt32(i), tag: i)
         }
         menu.addItem(.separator())
+        let displays = NSMenuItem(title: "Displays to dim", action: nil, keyEquivalent: "")
+        let displayMenu = NSMenu()
+        let excluded = excludedDisplays
+        for screen in NSScreen.screens {
+            guard let key = screen.displayKey else { continue }
+            let entry = NSMenuItem(title: screen.localizedName, action: #selector(toggleDisplay(_:)), keyEquivalent: "")
+            entry.target = self; entry.representedObject = key; entry.state = excluded.contains(key) ? .off : .on
+            displayMenu.addItem(entry)
+        }
+        displays.submenu = displayMenu; menu.addItem(displays)
         item("Hold while audio output is active", #selector(toggleAudio), checked: defaults.bool(forKey: "audioHold"))
         item("Try hiding cursor (experimental)", #selector(toggleCursor), checked: defaults.bool(forKey: "hideCursor"))
         item("Timing settings…", #selector(settings))
@@ -181,10 +232,15 @@ import GentleNightCore
     @objc func restore() { previewStart = nil; previewRecovery = nil; engine.reset(now: now); clear() }
     @objc func preview() { restore(); seed = .random(in: 1...UInt32.max); previewStart = now }
     @objc func changeMode(_ item: NSMenuItem) { defaults.set(item.tag, forKey: "mode"); restore(); rebuildMenu() }
+    @objc func toggleDisplay(_ item: NSMenuItem) {
+        guard let key = item.representedObject as? String else { return }
+        defaults.set(Array(excludedDisplays.symmetricDifference([key])).sorted(), forKey: "excludedDisplays")
+        restore(); updatePower(); rebuildMenu()
+    }
     @objc func toggleAudio() { defaults.set(!defaults.bool(forKey: "audioHold"), forKey: "audioHold"); lastAudioCheck = -1; restore(); rebuildMenu() }
     @objc func toggleCursor() { defaults.set(!defaults.bool(forKey: "hideCursor"), forKey: "hideCursor"); restore(); rebuildMenu() }
     @objc func suspend() { restore() }
-    @objc func displayChanged() { restore() }
+    @objc func displayChanged() { restore(); updatePower(); rebuildMenu() }
     @objc func settings() {
         restore()
         let alert = NSAlert(); alert.messageText = "Gentle Night timing"

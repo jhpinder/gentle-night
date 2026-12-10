@@ -87,7 +87,7 @@ open "dist/Gentle Night.app"
 | 系统屏保 | 不修改系统屏保、密码设置；自动屏保需单独配置。 |
 | 音频 | 不录音，只读取输出流状态。静音视频仍可能保持输出流活跃；状态不可用时，开启音频保持会保守地保持画面可见。 |
 | 权限 | 不申请录屏、系统音频录制或辅助功能权限。 |
-| 多显示器 | 遮罩建立时选择主显示器，尚无独立显示器配置。 |
+| 多显示器 | 默认覆盖所有已连接的显示器，可在菜单 **Displays to dim** 中勾选；时间和效果为共用设置。 |
 | 截图和 OCR | 视觉自动化可能捕获遮罩，需要按工具验证。 |
 | OLED 像素 | 显示缩放可能混合二值渲染像素；物理像素一一映射、HDR 和实际黑位仍待验证。 |
 | 保护收益 | 目标是减少空闲时可见的静态内容，不保证防烧屏、实际节电或寿命收益。 |
@@ -116,6 +116,6 @@ bash scripts/test.sh --full-screen
 
 欢迎提交可复现的显示兼容性报告、改进使用说明或参与渲染和无障碍工作。先读[贡献指南](CONTRIBUTING.md)，再[报告问题](https://github.com/li1fang/gentle-night/issues/new?template=bug_report.yml)或[建议功能](https://github.com/li1fang/gentle-night/issues/new?template=feature_request.yml)。
 
-下一步重点是显示缩放／HDR、光标、音频判断和视觉自动化兼容。蓝噪声、多显示器配置和正式签名分发属于后续工作。
+下一步重点是显示缩放／HDR、光标、音频判断和视觉自动化兼容。蓝噪声、各显示器独立的时间／效果配置和正式签名分发属于后续工作。
 
 [MIT 许可](LICENSE) · [安全策略](SECURITY.md) · [文档索引](docs/README.md)
