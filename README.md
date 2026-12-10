@@ -33,7 +33,7 @@ Built for people using an OLED monitor or an OLED TV, such as an LG OLED, as the
 - **Your live desktop underneath.** Transparent parts reveal current content; no frozen screenshot is needed.
 - **Three visual choices.** Uniform dimming, a soft inward iris, or probabilistic pixel disappearance.
 - **Small, local and native.** Swift, AppKit and Metal; no accounts, app network calls, analytics, or third-party runtime packages.
-- **Control from the menu bar.** Preview, pause for an hour, change timing, restore immediately, or quit. Automatic fading starts disabled.
+- **Control from the menu bar.** Dim now, preview, pause for an hour, change timing, restore immediately, or quit. Automatic fading starts disabled.
 
 ## Quick start
 
@@ -56,7 +56,7 @@ The build script uses Xcode at `/Applications/Xcode.app` by default. If yours is
 2. Select **Preview: 8 seconds (auto-restores)**. Stop moving the mouse to watch; activity reverses the preview early.
 3. Try **Uniform**, **Soft iris**, and **Probabilistic disappearance**.
 4. Use **Timing settings…** to adjust the start, black endpoint, and maximum recovery duration.
-5. Turn on **Enable automatic fading** when ready.
+5. Turn on **Enable automatic fading** when ready, or select **Dim now (until input)** to fade to black over five seconds and stay black until you use the keyboard or mouse.
 
 The first click or key used to restore also reaches the application underneath. For an early trial, keep a disposable document in front rather than a sensitive button.
 
@@ -88,7 +88,7 @@ The dissolve uses a fixed threshold for each render pixel throughout one fade cy
 
 | Topic | Current behavior |
 | --- | --- |
-| Locking and sleep | Does not lock the session or disconnect the display. Automatic mode temporarily prevents idle display/system sleep; quit releases it. |
+| Locking and sleep | Does not lock the session or disconnect the display. Automatic mode and **Dim now** temporarily prevent idle display/system sleep; quit releases it. |
 | macOS screensaver | Global screensaver and password settings are unchanged. Configure automatic screensavers separately. |
 | Audio | Reads output-stream status without recording audio. Silent video can still hold an output stream open. Unavailable metadata conservatively holds visibility when audio hold is on. |
 | Permissions | Does not request Screen Recording, System Audio Recording, or Accessibility permission. |

@@ -29,6 +29,8 @@ This explicitly starts the real overlay on the selected displays (all by default
 
 The regular menu preview compresses fading into eight seconds, holds black briefly, then restores automatically. Input can reverse it earlier. Preview does not prevent display sleep on its own.
 
+**Dim now (until input)** fades over five seconds and holds black until input, ignoring input in its first second. It also ignores the audio hold and keeps the display awake while it runs. Confirm that it restores on input and, with automatic fading off, releases its display-awake assertion.
+
 ## Checks still requiring observation
 
 - At partial fade and full black, move the mouse, scroll, and type into a disposable document. Confirm first input reaches the original app, focus stays unchanged, and recovery has no flash. A blind click can activate the underlying control by design.

@@ -47,8 +47,7 @@ extension NSScreen {
     var assertion: IOPMAssertionID = 0
     var cursorHidden = false
     var pausedUntil = 0.0
-    var previewStart: Double?
-    var previewRecovery: (Double, Double)?
+    var manualFade: ManualFade?
     var seed = UInt32.random(in: 1...UInt32.max)
     var presentedFrames = 0
     var lastAudioCheck = -1.0
@@ -134,16 +133,12 @@ extension NSScreen {
                 print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus, placement, presentation or lifecycle invariant (\(presentedFrames) frames displayed)")
                 fflush(stdout); exit(pass ? 0 : 1)
             }
-        } else if let start = previewStart {
+        } else if var fade = manualFade {
             let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-            if time-start > 0.3 && idle < time-start-0.15 && previewRecovery == nil {
-                previewRecovery = (time, min(1, (time-start)/8))
-            }
-            if time-start >= 10 && previewRecovery == nil { previewRecovery = (time, 1) }
-            if let (began, from) = previewRecovery {
-                u = engine.schedule.recoveryProgress(from: from, elapsed: time-began)
-                if u == 0 { previewStart = nil; previewRecovery = nil; engine.reset(now: time) }
-            } else { u = min(1, (time-start)/8) }
+            fade.update(now: time, inputIdle: idle, schedule: engine.schedule)
+            u = fade.progress
+            manualFade = fade.finished ? nil : fade
+            if fade.finished { engine.reset(now: time); updatePower() }
         } else if enabled {
             if time-lastAudioCheck >= 1 {
                 audioActive = defaults.bool(forKey: "audioHold") && !accelerated ? AudioState.outputActive() : false
@@ -159,9 +154,9 @@ extension NSScreen {
             if !smoke && !overlays.isEmpty && defaults.bool(forKey: "hideCursor") && !cursorHidden {
                 cursorHidden = CGDisplayHideCursor(CGMainDisplayID()) == .success
             }
-            let recovering = engine.recovering || previewRecovery != nil
+            let recovering = engine.recovering || manualFade?.recovering == true
             if recovering && cursorHidden { CGDisplayShowCursor(CGMainDisplayID()); cursorHidden = false }
-            let minimumInterval = recovering ? 1.0/60 : (previewStart != nil || smoke ? 1.0/30 : 1)
+            let minimumInterval = recovering ? 1.0/60 : (manualFade != nil || smoke ? 1.0/30 : 1)
             for overlay in overlays where Float(u) != overlay.lastProgress && (time-overlay.lastDraw >= minimumInterval || u == 1) {
                 if renderer.draw(view: overlay.view, uniforms: .init(progress: Float(u), mode: mode, seed: seed), onPresented: { [weak self] in self?.presentedFrames += 1 }) {
                     overlay.lastDraw = time; overlay.lastProgress = Float(u)
@@ -171,7 +166,7 @@ extension NSScreen {
                 sawBlack = true; print("LIVE SESSION: actual idle reached black endpoint; GPU frame submitted."); fflush(stdout)
             }
         } else { clear() }
-        let interval = u > 0 ? ((engine.recovering || previewRecovery != nil) ? 1.0/60 : 0.1) : (smoke || previewStart != nil ? 0.05 : 1)
+        let interval = u > 0 ? ((engine.recovering || manualFade?.recovering == true) ? 1.0/60 : 0.1) : (smoke || manualFade != nil ? 0.05 : 1)
         scheduleTick(after: interval)
     }
     func createOverlays() {
@@ -189,7 +184,9 @@ extension NSScreen {
     }
     func updatePower() {
         // With nothing to dim, let macOS sleep the displays normally.
-        let needed = enabled && !smoke && !selectedScreens.isEmpty
+        // "Dim now" holds indefinitely, so it keeps the display awake even when automatic fading is off.
+        let holding = manualFade.map { $0.restoreAfter == nil } ?? false
+        let needed = (enabled || holding) && !smoke && !selectedScreens.isEmpty
         if needed && assertion == 0 {
             IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Gentle Night visual idle protection" as CFString, &assertion)
         } else if !needed && assertion != 0 {
@@ -204,6 +201,7 @@ extension NSScreen {
         }
         item("Enable automatic fading", #selector(toggleEnabled), checked: enabled)
         item("Pause for 1 hour", #selector(pause))
+        item("Dim now (until input)", #selector(dimNow))
         item("Restore now / cancel preview", #selector(restore))
         item("Preview: 8 seconds (auto-restores)", #selector(preview))
         menu.addItem(.separator())
@@ -229,8 +227,14 @@ extension NSScreen {
     }
     @objc func toggleEnabled() { if accelerated { quit(); return }; defaults.set(!enabled, forKey: "enabled"); restore(); updatePower(); rebuildMenu() }
     @objc func pause() { pausedUntil = now+3600; restore() }
-    @objc func restore() { previewStart = nil; previewRecovery = nil; engine.reset(now: now); clear() }
-    @objc func preview() { restore(); seed = .random(in: 1...UInt32.max); previewStart = now }
+    @objc func restore() { manualFade = nil; engine.reset(now: now); clear(); updatePower() }
+    @objc func preview() { startManualFade(.preview(now: now)) }
+    @objc func dimNow() { startManualFade(.dimNow(now: now)) }
+    func startManualFade(_ fade: ManualFade) {
+        restore(); seed = .random(in: 1...UInt32.max); manualFade = fade; updatePower()
+        // The idle timer may be up to a second away, which would skip the start of the fade.
+        timer?.invalidate(); scheduleTick(after: 0.05)
+    }
     @objc func changeMode(_ item: NSMenuItem) { defaults.set(item.tag, forKey: "mode"); restore(); rebuildMenu() }
     @objc func toggleDisplay(_ item: NSMenuItem) {
         guard let key = item.representedObject as? String else { return }
