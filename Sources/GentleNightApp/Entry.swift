@@ -20,7 +20,7 @@ import GentleNightCore
     var seed = UInt32.random(in: 1...UInt32.max)
     var lastDraw = -1.0
     var lastProgress: Float = -1
-    var drawnFrames = 0
+    var presentedFrames = 0
     var lastAudioCheck = -1.0
     var audioActive: Bool? = false
     var smoke: Bool
@@ -94,8 +94,8 @@ import GentleNightCore
             if NSWorkspace.shared.frontmostApplication?.processIdentifier != smokeOriginalApp { smokePassed = false }
             if elapsed >= 3 {
                 clear(); timer?.invalidate()
-                let pass = smokePassed && sawBlack && sawClear && drawnFrames > 5 && window == nil && !cursorHidden && assertion == 0
-                print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus, placement or lifecycle invariant")
+                let pass = smokePassed && sawBlack && sawClear && presentedFrames > 5 && window == nil && !cursorHidden && assertion == 0
+                print(pass ? "WINDOW PASS: accelerated fade/black/recovery, focus preserved, window removed, no cursor or power assertion leak." : "WINDOW FAIL: focus, placement, presentation or lifecycle invariant (\(presentedFrames) frames displayed)")
                 fflush(stdout); exit(pass ? 0 : 1)
             }
         } else if let start = previewStart {
@@ -126,8 +126,8 @@ import GentleNightCore
             let recovering = engine.recovering || previewRecovery != nil
             if recovering && cursorHidden { CGDisplayShowCursor(CGMainDisplayID()); cursorHidden = false }
             if Float(u) != lastProgress && (time-lastDraw >= (recovering ? 1.0/60 : (previewStart != nil || smoke ? 1.0/30 : 1)) || u == 1) {
-                if let view, renderer.draw(view: view, uniforms: .init(progress: Float(u), mode: mode, seed: seed)) {
-                    drawnFrames += 1; lastDraw = time; lastProgress = Float(u)
+                if let view, renderer.draw(view: view, uniforms: .init(progress: Float(u), mode: mode, seed: seed), onPresented: { [weak self] in self?.presentedFrames += 1 }) {
+                    lastDraw = time; lastProgress = Float(u)
                     if accelerated && u == 1 && !sawBlack {
                         sawBlack = true; print("LIVE SESSION: actual idle reached black endpoint; GPU frame submitted."); fflush(stdout)
                     }
